@@ -13,7 +13,7 @@ public sealed class HidDeviceScanner
     private static readonly Dictionary<string, string> KnownNames = new()
     {
         [$"VID_{PmoHidBatteryProvider.VendorId:X4}&PID_{PmoHidBatteryProvider.ProductId:X4}"] = "PMO P75 键盘（2.4G）",
-        ["VID_24AE&PID_1849"] = "雷柏 VT9 鼠标（2.4G）"
+        [$"VID_{RapooHidBatteryProvider.VendorId:X4}&PID_{RapooHidBatteryProvider.ProductId:X4}"] = "雷柏 VT9 鼠标（2.4G）"
     };
 
     public IReadOnlyList<DeviceItem> Scan()
@@ -47,6 +47,11 @@ public sealed class HidDeviceScanner
             {
                 var rawHid = collections.FirstOrDefault(PmoHidBatteryProvider.IsRawHidCollection);
                 if (rawHid is not null) percent = PmoHidBatteryProvider.TryReadPercent(rawHid.Path);
+            }
+            else if (RapooHidBatteryProvider.IsTarget(sample))
+            {
+                var status = collections.FirstOrDefault(RapooHidBatteryProvider.IsStatusCollection);
+                if (status is not null) percent = RapooHidBatteryProvider.TryReadPercent(status.Path);
             }
 
             results.Add(DeviceItem.FromHid(sample, name, percent));
