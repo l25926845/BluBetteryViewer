@@ -1,0 +1,21 @@
+# 构建产物
+[Bb]in/
+[Oo]bj/
+publish/
+publish-app/
+
+# IDE
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# 系统
+Thumbs.db
+.DS_Store
+
+# 本地日志
+*.log
+log/
