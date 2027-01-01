@@ -15,7 +15,8 @@
 数据层
 ├─ BluetoothScanner（DeviceWatcher + 2 秒轮询，产出 ScanResult 快照）
 ├─ DeviceItem / ScanResult（不可变快照模型）
-└─ BluetoothRadioState（蓝牙无线电状态）
+├─ BluetoothRadioState（蓝牙无线电状态）
+└─ Battery/（IBatteryProvider、BatteryReading、BatteryProviderRegistry）
 
 外部依赖
 └─ WinRT：Windows.Devices.Enumeration / Bluetooth / Radios
@@ -36,6 +37,8 @@ DeviceWatcher 事件 ─┐
                      │                    │
                      ↓                    ↓
               ListView（过滤后）    TrayIconHost.Update（数字 + 轮播文案）
+                     ↑
+        BatteryProviderRegistry.Read(DeviceItem) → BatteryReading
 ```
 
 ## 关键决策
@@ -80,7 +83,7 @@ DeviceWatcher 事件 ─┐
 
 Windows 没有公开 API 让第三方在任务栏常驻一段文字，Windows 11 也移除了 deskband。因此：
 - 图标本身用 GDI+ 动态绘制数字 = 已连接设备数（0 台灰色、1-9 台蓝色、9 台以上显示 `9+`、蓝牙异常橙色）；
-- `NotifyIcon.Text` 每 3 秒轮换，显示 `当前序号/总数 设备名（类型）`；
+- `NotifyIcon.Text` 每 3 秒轮换，显示 `当前序号/总数 设备名（类型）电量`；
 - 注意 `NotifyIcon.Text` 上限 63 字符，代码里做了截断。
 
 ### 6. 并发与线程
@@ -97,6 +100,18 @@ MVVM 基类（`ObservableObject`）、命令（`RelayCommand`）手写约 40 行
 
 代价是失去源生成器带来的样板代码省略，项目规模小可接受。
 
+### 8. 电量读取：provider 抽象，不写死在扫描器里
+
+蓝牙设备的电量来自扫描时顺带拿到的 `System.Devices.BatteryLife` 属性，代价为零；
+但 2.4G 接收器设备没有标准通道（实测 PMO P75 / 雷柏 VT9 均无 HID 电池页），
+将来需要 HID 私有协议实现，读取方式（同步中断读）与蓝牙完全不同。
+
+因此抽出 `IBatteryProvider`：一种通道一个实现，`BatteryProviderRegistry` 按设备类型路由，
+UI 只认 `BatteryReading.DisplayText`。新增通道时只加实现类，ViewModel 与 XAML 不动。
+
+接口设计为**同步** `Read`：HID 的中断读取实测只能用同步句柄（overlapped 读拿不到数据），
+做成 async 会给出错误的性能预期。
+
 ## 错误处理约定
 
 | 场景 | 行为 |
@@ -106,3 +121,5 @@ MVVM 基类（`ObservableObject`）、命令（`RelayCommand`）手写约 40 行
 | 枚举抛异常 | 显示「扫描失败：{message}」，不清空列表 |
 | 单个 watcher 启动失败 | 记录失败原因，轮询仍然工作 |
 | 拿不到无线电信息 | 视为 `Unknown`，不视为致命错误 |
+| 设备不上报电量 | 电量列显示 `—`，不影响其他列 |
+| 电量 provider 抛异常 | 捕获后继续尝试下一个实现，最终返回 NotSupported |
