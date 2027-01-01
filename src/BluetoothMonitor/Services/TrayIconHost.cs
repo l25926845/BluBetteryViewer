@@ -5,7 +5,8 @@ namespace BluetoothMonitor.Services;
 
 /// <summary>
 /// 任务栏通知区域（托盘）常驻图标。
-/// 多个设备时，悬停提示每 3 秒循环切换到下一台设备，图标上的数字始终是已连接总数。
+/// 图标数字为所有设备中的最低电量（无电量时退回设备数）；
+/// 悬停提示每 3 秒循环切换一台设备，显示名称与电量。
 /// </summary>
 public sealed class TrayIconHost : IDisposable
 {
@@ -52,7 +53,7 @@ public sealed class TrayIconHost : IDisposable
         };
         _notifyIcon.DoubleClick += (_, _) => ShowRequested?.Invoke(this, EventArgs.Empty);
 
-        _currentIcon = TrayIconFactory.Create(0, false);
+        _currentIcon = TrayIconFactory.Create(0, null, false);
         _notifyIcon.Icon = _currentIcon;
 
         _cycleTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -63,8 +64,12 @@ public sealed class TrayIconHost : IDisposable
         _cycleTimer.Start();
     }
 
-    /// <summary>更新托盘状态。labels 为每台已连接设备的展示文案（空表示没有设备）。</summary>
-    public void Update(IReadOnlyList<string> labels, bool warning)
+    /// <summary>
+    /// 更新托盘状态。
+    /// labels：每台已连接设备的展示文案；batteryPercent：所有设备中的最低电量（无则 null）；
+    /// deviceCount：已连接设备总数。
+    /// </summary>
+    public void Update(IReadOnlyList<string> labels, bool warning, int? batteryPercent, int deviceCount)
     {
         if (_disposed) return;
 
@@ -72,7 +77,7 @@ public sealed class TrayIconHost : IDisposable
         _warning = warning;
         if (_cursor >= _labels.Count) _cursor = 0;
 
-        var icon = TrayIconFactory.Create(_labels.Count, warning);
+        var icon = TrayIconFactory.Create(deviceCount, batteryPercent, warning);
         var previous = _currentIcon;
         _notifyIcon.Icon = icon;
         _currentIcon = icon;
@@ -95,7 +100,7 @@ public sealed class TrayIconHost : IDisposable
     {
         if (_labels.Count == 0)
         {
-            return _warning ? "蓝牙未开启 / 无适配器" : "当前没有已连接的蓝牙设备";
+            return _warning ? "蓝牙未开启 / 无适配器" : "当前没有已连接的设备";
         }
 
         var prefix = _labels.Count > 1 ? $"{_cursor + 1}/{_labels.Count} " : string.Empty;
