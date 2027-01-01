@@ -1,3 +1,4 @@
+using System.Threading;
 using BluetoothMonitor.Models;
 using BluetoothMonitor.Services.Hid;
 
@@ -8,6 +9,9 @@ namespace BluetoothMonitor.Services.Battery;
 /// 协议来自 USB 抓包：向 UsagePage 0xFF60 / Usage 0x61 的 raw HID 集合写 33 字节帧
 /// （report id 0x00 + 32 字节命令），命令体为 AA 30 00 00 18 00 00 + 补齐 0。
 /// 响应第 9 字节即电量百分比（0x64 = 100），第 8 字节 0x55 为成功状态码。
+///
+/// 注意：键盘处于无线省电状态时，AA 30 会返回状态码 0x0F（未就绪）而不是 0x55，
+/// 实测同一句柄重发即可拿到 0x55，因此实现为多次重试，不能一次失败就放弃。
 /// </summary>
 public sealed class PmoHidBatteryProvider : IBatteryProvider
 {
@@ -19,6 +23,9 @@ public sealed class PmoHidBatteryProvider : IBatteryProvider
     private const byte CommandHeader = 0xAA;
     private const byte CommandBattery = 0x30;
     private const byte StatusOk = 0x55;
+    private const int MaxAttempts = 3;
+    private const int RetryDelayMs = 120;
+    private const int ReadTimeoutMs = 700;
 
     public string Name => "PMO HID (AA 30)";
 
@@ -49,15 +56,25 @@ public sealed class PmoHidBatteryProvider : IBatteryProvider
             frame[4] = 0x00;          // offset high
             frame[5] = 0x18;          // 读取长度 24
 
-            if (!HidNative.TryWrite(handle, frame)) return null;
-            if (!HidNative.TryRead(handle, 33, 1200, out var response) || response is null) return null;
+            // 键盘在无线省电状态下会对 AA 30 返回 0x0F（未就绪），实测重发即可拿到 0x55，
+            // 因此最多重试 3 次，避免偶发状态码导致电量显示为空。
+            for (var attempt = 0; attempt < MaxAttempts; attempt++)
+            {
+                if (attempt > 0) Thread.Sleep(RetryDelayMs);
 
-            // 校验响应头，避免把别的报文当成电量
-            if (response.Length < 10) return null;
-            if (response[1] != CommandHeader || response[2] != CommandBattery || response[8] != StatusOk) return null;
+                if (!HidNative.TryWrite(handle, frame)) continue;
+                if (!HidNative.TryRead(handle, 33, ReadTimeoutMs, out var response) || response is null) continue;
 
-            var percent = response[9];
-            return percent <= 100 ? percent : null;
+                // 校验响应头，避免把别的报文当成电量
+                if (response.Length < 10) continue;
+                if (response[1] != CommandHeader || response[2] != CommandBattery) continue;
+                if (response[8] != StatusOk) continue;
+
+                var percent = response[9];
+                if (percent <= 100) return percent;
+            }
+
+            return null;
         }
         catch
         {
