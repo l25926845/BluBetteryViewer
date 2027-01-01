@@ -4,7 +4,7 @@
 
 常驻任务栏通知区域（托盘），图标上的数字就是当前已连接设备数；多台设备时，鼠标悬停提示会每 3 秒循环切换到下一台设备名称。
 
-> 当前版本 **v0.1.0（M1 最小闭环）**：代码已通过 .NET 8 Release 编译（0 错误 0 警告），GUI 交互与真机蓝牙状态尚未在 Windows 上人工验证。
+> 当前版本 **v0.2.0**：在 v0.1.0 基础上加入电量列与可插拔的 `IBatteryProvider` 骨架。代码已通过 .NET 8 Release 编译（0 错误 0 警告）；GUI 与真机状态仍需人工验证。
 
 ---
 
@@ -21,8 +21,15 @@
 | P0-5 | 降级提示 | 蓝牙关闭、无适配器、枚举失败时给出明确文案，不清空成假数据 |
 | P0-6 | 免管理员运行 | 标准用户权限即可，无 UAC 提权 |
 
+### 电量支持范围（v0.2.0）
+
+| 设备类型 | 电量来源 | 状态 |
+|---|---|---|
+| 蓝牙（经典 / BLE） | `System.Devices.BatteryLife` | 已接入，设备上报就有值 |
+| 2.4G 私有协议接收器（如雷柏 VT9、PMO P75） | 无标准通道 | 显示「不支持」，待 HID 协议逆向 |
+
 ### 计划中（P1）
-- 电量百分比（`System.Devices.BatteryLife`）
+- 2.4G 接收器设备电量（需私有协议逆向，见「已知限制」第 5 条）
 - 连接 / 断开系统通知
 - 开机自启
 - 设备类型分组与搜索
@@ -84,6 +91,7 @@ BluBetteryViewer/
       ├─ Infrastructure/        # ObservableObject、RelayCommand
       ├─ Models/                # DeviceItem、ScanResult
       ├─ Services/              # 蓝牙扫描器、托盘图标
+      │  └─ Battery/            # IBatteryProvider 电量读取扩展点
       └─ ViewModels/            # MainViewModel、DeviceRow
 ```
 
@@ -95,6 +103,7 @@ BluBetteryViewer/
 2. **经典蓝牙设备没有连接状态变更事件**。BLE 有 `ConnectionStatusChanged`，经典蓝牙（耳机、键鼠）没有，所以必须用 2 秒轮询兜底，实时性上限就是轮询间隔。
 3. **配对 ≠ 连接**。部分已配对但空闲的音频设备，系统上报的连接状态可能滞后，因此界面显示「更新于 HH:mm:ss」，便于判断数据新鲜度。
 4. **命名**：仓库名沿用 `BluBetteryViewer`，应用程序集当前名为 `BluetoothMonitor`（早期命名）。如需统一，一次性重命名即可。
+5. **2.4G 接收器设备读不到电量**。这类设备在系统里只是 USB HID 设备，不走蓝牙协议栈。实测 PMO P75 与雷柏 VT9 的 HID 接口都没有标准电池页（`UsagePage 0x06 / Usage 0x20`），只能走厂商私有协议，当前显示「不支持」。
 
 ---
 
