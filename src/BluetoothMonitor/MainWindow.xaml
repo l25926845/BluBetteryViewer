@@ -19,7 +19,7 @@
 
         <!-- 标题 + 已连接数量 -->
         <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-            <TextBlock Text="已连接的蓝牙设备" FontSize="19" FontWeight="SemiBold" Foreground="#1F2937" />
+            <TextBlock Text="已连接的设备" FontSize="19" FontWeight="SemiBold" Foreground="#1F2937" />
             <Border Background="#E4EEFC" CornerRadius="10" Padding="9,2" Margin="10,1,0,0" VerticalAlignment="Center">
                 <TextBlock Text="{Binding ConnectedCount}" FontSize="13" FontWeight="SemiBold" Foreground="#0B63CE" />
             </Border>
@@ -125,7 +125,7 @@
                     </ListView.View>
                 </ListView>
 
-                <TextBlock Text="当前没有已连接的蓝牙设备"
+                <TextBlock Text="当前没有已连接的设备"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
                            FontSize="14"
