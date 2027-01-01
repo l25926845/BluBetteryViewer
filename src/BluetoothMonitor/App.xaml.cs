@@ -35,7 +35,7 @@ public partial class App : System.Windows.Application
         _tray.ShowRequested += (_, _) => ShowMainWindow();
         _tray.RefreshRequested += (_, _) => _ = _scanner.ScanAsync();
         _tray.ExitRequested += (_, _) => ExitApplication();
-        _viewModel.TraySnapshotChanged += (labels, warning) => _tray.Update(labels, warning);
+        _viewModel.TraySnapshotChanged += (labels, warning, battery, count) => _tray.Update(labels, warning, battery, count);
 
         _window = new MainWindow(_viewModel, ExitApplication);
         MainWindow = _window;

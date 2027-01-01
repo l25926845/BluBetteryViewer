@@ -98,6 +98,7 @@ public sealed class MainViewModel : ObservableObject
 
         UpdateDerivedState();
         RefreshStatusText();
+        RefreshTray();
     }
 
     private static bool IsHidId(string id)
@@ -109,8 +110,8 @@ public sealed class MainViewModel : ObservableObject
 
     public RelayCommand RefreshCommand { get; }
 
-    /// <summary>供托盘图标使用：(每台已连接设备的文案, 蓝牙是否异常)。</summary>
-    public event Action<IReadOnlyList<string>, bool>? TraySnapshotChanged;
+    /// <summary>供托盘图标使用：(每台已连接设备的文案, 蓝牙是否异常, 最低电量, 设备总数)。</summary>
+    public event Action<IReadOnlyList<string>, bool, int?, int>? TraySnapshotChanged;
 
     public string StatusText
     {
@@ -209,14 +210,24 @@ public sealed class MainViewModel : ObservableObject
         UpdateDerivedState();
         RefreshStatusText(result.RadioState, result.Timestamp);
 
-        FooterText = "关闭窗口后仍在任务栏通知区域运行：鼠标悬停图标可循环查看各设备名称，双击图标打开主窗口。";
+        FooterText = "关闭窗口后仍在任务栏通知区域运行：图标数字为最低电量，鼠标悬停可循环查看各设备名称与电量，双击打开主窗口。";
 
-        var labels = result.Devices
-            .Where(d => d.IsConnected)
-            .Select(d => $"{d.Name}（{d.TransportText}）{_batteryRegistry.Read(d).ShortText}")
+        RefreshTray();
+    }
+
+    /// <summary>把当前全部设备（蓝牙 + 2.4G）同步给托盘：文案轮播 + 最低电量 + 设备数。</summary>
+    private void RefreshTray()
+    {
+        var connected = Devices.Where(d => d.IsConnected).ToList();
+
+        var labels = connected
+            .Select(d => d.BatteryText is "—" or "不支持" ? d.Name : $"{d.Name} {d.BatteryText}")
             .ToList();
 
-        TraySnapshotChanged?.Invoke(labels, result.RadioState is BluetoothRadioState.Off or BluetoothRadioState.NoAdapter);
+        var percents = connected.Where(d => d.BatteryPercent.HasValue).Select(d => d.BatteryPercent!.Value).ToList();
+        int? lowest = percents.Count > 0 ? percents.Min() : null;
+
+        TraySnapshotChanged?.Invoke(labels, BluetoothUnavailable, lowest, connected.Count);
     }
 
     private void UpdateDerivedState()
