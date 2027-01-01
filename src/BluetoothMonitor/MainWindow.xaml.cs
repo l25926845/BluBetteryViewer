@@ -7,6 +7,10 @@ namespace BluetoothMonitor;
 public partial class MainWindow : Window
 {
     private readonly Action _exitRequested;
+
+    /// <summary>由 App 注入：点击「显示悬浮电量条」按钮时调用。</summary>
+    public Action? ShowFloatRequested { get; set; }
+
     private bool _allowClose;
 
     public MainWindow(MainViewModel viewModel, Action exitRequested)
@@ -28,6 +32,8 @@ public partial class MainWindow : Window
 
         base.OnClosing(e);
     }
+
+    private void ShowFloat_Click(object sender, RoutedEventArgs e) => ShowFloatRequested?.Invoke();
 
     /// <summary>由托盘「退出」调用，真正关闭窗口。</summary>
     public void CloseForExit()
