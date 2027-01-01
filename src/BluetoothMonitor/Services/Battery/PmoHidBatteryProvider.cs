@@ -10,8 +10,9 @@ namespace BluetoothMonitor.Services.Battery;
 /// （report id 0x00 + 32 字节命令），命令体为 AA 30 00 00 18 00 00 + 补齐 0。
 /// 响应第 9 字节即电量百分比（0x64 = 100），第 8 字节 0x55 为成功状态码。
 ///
-/// 注意：键盘处于无线省电状态时，AA 30 会返回状态码 0x0F（未就绪）而不是 0x55，
-/// 实测同一句柄重发即可拿到 0x55，因此实现为多次重试，不能一次失败就放弃。
+/// 关键顺序（实测验证）：必须先读一次 AA 10（设备信息），再读 AA 30。
+/// 抓包里官方驱动的顺序正是 AA 10 -> AA 30 -> AA 11；跳过 AA 10 直接连发 AA 30
+/// 会稳定收到状态码 0x0F（未就绪），电量读到 null。
 /// </summary>
 public sealed class PmoHidBatteryProvider : IBatteryProvider
 {
@@ -21,10 +22,11 @@ public sealed class PmoHidBatteryProvider : IBatteryProvider
     private const ushort RawHidUsagePage = 0xFF60;
     private const ushort RawHidUsage = 0x0061;
     private const byte CommandHeader = 0xAA;
+    private const byte CommandInfo = 0x10;
     private const byte CommandBattery = 0x30;
     private const byte StatusOk = 0x55;
     private const int MaxAttempts = 3;
-    private const int RetryDelayMs = 120;
+    private const int RetryDelayMs = 100;
     private const int ReadTimeoutMs = 700;
 
     public string Name => "PMO HID (AA 30)";
@@ -40,6 +42,27 @@ public sealed class PmoHidBatteryProvider : IBatteryProvider
     public static bool IsRawHidCollection(HidDeviceInfo info)
         => info.UsagePage == RawHidUsagePage && info.Usage == RawHidUsage;
 
+    private static byte[] BuildFrame(byte command)
+    {
+        var frame = new byte[33];
+        frame[0] = 0x00;      // report id
+        frame[1] = CommandHeader;
+        frame[2] = command;
+        frame[3] = 0x00;      // offset low
+        frame[4] = 0x00;      // offset high
+        frame[5] = 0x18;      // 读取长度 24
+        return frame;
+    }
+
+    private static bool TryQuery(IntPtr handle, byte command, out byte[]? response)
+    {
+        response = null;
+        if (!HidNative.TryWrite(handle, BuildFrame(command))) return false;
+        if (!HidNative.TryRead(handle, 33, ReadTimeoutMs, out response) || response is null) return false;
+        if (response.Length < 10) return false;
+        return response[1] == CommandHeader && response[2] == command;
+    }
+
     /// <summary>真正发命令读电量。失败返回 null，不抛异常。</summary>
     public static int? TryReadPercent(string rawHidPath)
     {
@@ -48,27 +71,15 @@ public sealed class PmoHidBatteryProvider : IBatteryProvider
 
         try
         {
-            var frame = new byte[33];
-            frame[0] = 0x00;          // report id
-            frame[1] = CommandHeader; // AA
-            frame[2] = CommandBattery;// 30
-            frame[3] = 0x00;          // offset low
-            frame[4] = 0x00;          // offset high
-            frame[5] = 0x18;          // 读取长度 24
-
-            // 键盘在无线省电状态下会对 AA 30 返回 0x0F（未就绪），实测重发即可拿到 0x55，
-            // 因此最多重试 3 次，避免偶发状态码导致电量显示为空。
             for (var attempt = 0; attempt < MaxAttempts; attempt++)
             {
                 if (attempt > 0) Thread.Sleep(RetryDelayMs);
 
-                if (!HidNative.TryWrite(handle, frame)) continue;
-                if (!HidNative.TryRead(handle, 33, ReadTimeoutMs, out var response) || response is null) continue;
+                // 前置握手：先发 AA 10 读设备信息（结果丢弃），与官方驱动一致
+                TryQuery(handle, CommandInfo, out _);
 
-                // 校验响应头，避免把别的报文当成电量
-                if (response.Length < 10) continue;
-                if (response[1] != CommandHeader || response[2] != CommandBattery) continue;
-                if (response[8] != StatusOk) continue;
+                if (!TryQuery(handle, CommandBattery, out var response) || response is null) continue;
+                if (response[8] != StatusOk) continue; // 0x0F 等未就绪状态，进入下一轮重试
 
                 var percent = response[9];
                 if (percent <= 100) return percent;
