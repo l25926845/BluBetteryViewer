@@ -13,6 +13,7 @@ public sealed class DeviceRow : ObservableObject
     private string _statusText = string.Empty;
     private string _signalText = string.Empty;
     private string _batteryText = "—";
+    private int? _batteryPercent;
     private bool _isConnected;
 
     public DeviceRow(string id) => Id = id;
@@ -55,6 +56,12 @@ public sealed class DeviceRow : ObservableObject
         set => SetProperty(ref _batteryText, value);
     }
 
+    public int? BatteryPercent
+    {
+        get => _batteryPercent;
+        set => SetProperty(ref _batteryPercent, value);
+    }
+
     public bool IsConnected
     {
         get => _isConnected;
@@ -69,6 +76,7 @@ public sealed class DeviceRow : ObservableObject
         StatusText = item.StatusText;
         SignalText = item.SignalText;
         BatteryText = battery.DisplayText;
+        BatteryPercent = battery.Percent;
         IsConnected = item.IsConnected;
     }
 }
