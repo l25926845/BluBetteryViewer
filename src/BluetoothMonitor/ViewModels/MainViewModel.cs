@@ -5,6 +5,7 @@ using BluetoothMonitor.Infrastructure;
 using BluetoothMonitor.Models;
 using BluetoothMonitor.Services;
 using BluetoothMonitor.Services.Battery;
+using BluetoothMonitor.Services.Hid;
 
 namespace BluetoothMonitor.ViewModels;
 
@@ -13,6 +14,8 @@ public sealed class MainViewModel : ObservableObject
     private readonly BluetoothScanner _scanner;
     private readonly ICollectionView _devicesView;
     private readonly BatteryProviderRegistry _batteryRegistry = BatteryProviderRegistry.CreateDefault();
+    private readonly HidDeviceScanner _hidScanner = new();
+    private readonly System.Windows.Threading.DispatcherTimer _hidTimer;
 
     private string _statusText = "正在扫描…";
     private string _footerText = string.Empty;
@@ -30,9 +33,75 @@ public sealed class MainViewModel : ObservableObject
         _devicesView = CollectionViewSource.GetDefaultView(Devices);
         _devicesView.Filter = FilterDevice;
 
-        RefreshCommand = new RelayCommand(() => _ = _scanner.ScanAsync());
+        RefreshCommand = new RelayCommand(() => _ = RefreshAllAsync());
         _scanner.ScanCompleted += OnScanCompleted;
+
+        // 2.4G 接收器没有事件通知，只能定时轮询；HID 读取放在后台线程，不阻塞 UI
+        _hidTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+        _hidTimer.Tick += (_, _) => _ = RefreshHidAsync();
+        _hidTimer.Start();
+        _ = RefreshHidAsync();
     }
+
+    private async Task RefreshAllAsync()
+    {
+        await _scanner.ScanAsync();
+        await RefreshHidAsync();
+    }
+
+    private async Task RefreshHidAsync()
+    {
+        List<DeviceItem> items;
+        try
+        {
+            items = await Task.Run(() => _hidScanner.Scan().ToList()).ConfigureAwait(false);
+        }
+        catch
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null) return;
+
+        await dispatcher.InvokeAsync(() => ApplyHidResult(items));
+    }
+
+    private void ApplyHidResult(IReadOnlyList<DeviceItem> items)
+    {
+        var byId = Devices
+            .Where(d => IsHidId(d.Id))
+            .ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in items)
+        {
+            var battery = _batteryRegistry.Read(item);
+
+            if (byId.TryGetValue(item.Id, out var existing))
+            {
+                existing.Apply(item, battery);
+                byId.Remove(item.Id);
+            }
+            else
+            {
+                var row = new DeviceRow(item.Id);
+                row.Apply(item, battery);
+                Devices.Add(row);
+            }
+        }
+
+        // 本次没枚举到的 HID 设备（拔掉接收器）移除
+        foreach (var stale in byId.Values) Devices.Remove(stale);
+
+        UpdateDerivedState();
+        RefreshStatusText();
+    }
+
+    private static bool IsHidId(string id)
+        => id.StartsWith("hid:", StringComparison.OrdinalIgnoreCase);
 
     public ObservableCollection<DeviceRow> Devices { get; }
 
@@ -112,7 +181,10 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var byId = Devices.ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
+        // 只处理蓝牙设备；HID 设备由 ApplyHidResult 维护，不能被蓝牙扫描判成"已消失"
+        var byId = Devices
+            .Where(d => !IsHidId(d.Id))
+            .ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in result.Devices)
         {
@@ -134,17 +206,8 @@ public sealed class MainViewModel : ObservableObject
         // 剩下的是本次扫描里已经消失的设备
         foreach (var stale in byId.Values) Devices.Remove(stale);
 
-        ConnectedCount = result.Devices.Count(d => d.IsConnected);
         UpdateDerivedState();
-
-        StatusText = result.RadioState switch
-        {
-            BluetoothRadioState.NoAdapter => "未检测到蓝牙适配器",
-            BluetoothRadioState.Off => "蓝牙已关闭，请在系统设置中开启",
-            _ => ConnectedCount == 0
-                ? $"暂无已连接设备 · 更新于 {result.Timestamp:HH:mm:ss}"
-                : $"已连接 {ConnectedCount} 台 · 更新于 {result.Timestamp:HH:mm:ss}"
-        };
+        RefreshStatusText(result.RadioState, result.Timestamp);
 
         FooterText = "关闭窗口后仍在任务栏通知区域运行：鼠标悬停图标可循环查看各设备名称，双击图标打开主窗口。";
 
@@ -161,6 +224,23 @@ public sealed class MainViewModel : ObservableObject
         _devicesView.Refresh();
         var visible = Devices.Count(d => d.IsConnected || ShowPaired);
         IsEmpty = visible == 0;
+        ConnectedCount = Devices.Count(d => d.IsConnected);
         _pairedCount = Devices.Count(d => !d.IsConnected);
+    }
+
+    private void RefreshStatusText(BluetoothRadioState? radioState = null, DateTimeOffset? timestamp = null)
+    {
+        if (radioState is BluetoothRadioState.NoAdapter or BluetoothRadioState.Off)
+        {
+            StatusText = radioState == BluetoothRadioState.NoAdapter
+                ? "未检测到蓝牙适配器"
+                : "蓝牙已关闭，请在系统设置中开启";
+            return;
+        }
+
+        var stamp = timestamp ?? DateTimeOffset.Now;
+        StatusText = ConnectedCount == 0
+            ? $"暂无已连接设备 · 更新于 {stamp:HH:mm:ss}"
+            : $"已连接 {ConnectedCount} 台 · 更新于 {stamp:HH:mm:ss}";
     }
 }

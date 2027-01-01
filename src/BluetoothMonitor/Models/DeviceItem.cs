@@ -1,15 +1,19 @@
+using BluetoothMonitor.Services.Hid;
 using Windows.Devices.Enumeration;
 
 namespace BluetoothMonitor.Models;
 
-/// <summary>蓝牙传输类型。</summary>
+/// <summary>设备连接类型。</summary>
 public enum BluetoothTransport
 {
     Classic,
-    LowEnergy
+    LowEnergy,
+
+    /// <summary>2.4G 私有协议 USB 接收器，不走蓝牙协议栈。</summary>
+    UsbReceiver
 }
 
-/// <summary>一次扫描得到的单个蓝牙设备快照（不可变，UI 层再映射成行模型）。</summary>
+/// <summary>一次扫描得到的单个设备快照（不可变，UI 层再映射成行模型）。</summary>
 public sealed class DeviceItem
 {
     public required string Id { get; init; }
@@ -23,7 +27,12 @@ public sealed class DeviceItem
     /// <summary>设备通过标准电池服务上报的电量（0-100），null 表示设备没有上报。</summary>
     public int? BatteryPercent { get; init; }
 
-    public string TransportText => Transport == BluetoothTransport.Classic ? "经典蓝牙" : "低功耗 BLE";
+    public string TransportText => Transport switch
+    {
+        BluetoothTransport.Classic => "经典蓝牙",
+        BluetoothTransport.LowEnergy => "低功耗 BLE",
+        _ => "2.4G 接收器"
+    };
 
     public string StatusText => IsConnected ? "已连接" : "已配对未连接";
 
@@ -50,6 +59,18 @@ public sealed class DeviceItem
             BatteryPercent = battery
         };
     }
+
+    /// <summary>由 HID 枚举结果构造（2.4G 接收器设备）。</summary>
+    public static DeviceItem FromHid(HidDeviceInfo info, string displayName, int? batteryPercent) => new()
+    {
+        Id = "hid:" + info.HardwareId,
+        Name = displayName,
+        Address = info.HardwareId,
+        Transport = BluetoothTransport.UsbReceiver,
+        IsConnected = true,
+        IsPaired = true,
+        BatteryPercent = batteryPercent
+    };
 
     /// <summary>电池属性在不同设备上可能是 byte / ushort / int，统一按整数解析并做范围校验。</summary>
     private static int? TryGetPercent(DeviceInformation info, string key)
