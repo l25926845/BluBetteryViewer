@@ -221,13 +221,19 @@ public sealed class MainViewModel : ObservableObject
         var connected = Devices.Where(d => d.IsConnected).ToList();
 
         var labels = connected
-            .Select(d => d.BatteryText is "—" or "不支持" ? d.Name : $"{d.Name} {d.BatteryText}")
+            .Select(d => ShortLabel(d.Name) + (d.BatteryText is "—" or "不支持" ? string.Empty : " " + d.BatteryText))
             .ToList();
 
         var percents = connected.Where(d => d.BatteryPercent.HasValue).Select(d => d.BatteryPercent!.Value).ToList();
         int? lowest = percents.Count > 0 ? percents.Min() : null;
 
         TraySnapshotChanged?.Invoke(labels, BluetoothUnavailable, lowest, connected.Count);
+    }
+
+    private static string ShortLabel(string name)
+    {
+        var index = name.IndexOf('（');
+        return index > 0 ? name.Substring(0, index) : name;
     }
 
     private void UpdateDerivedState()

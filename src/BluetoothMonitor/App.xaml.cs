@@ -41,6 +41,7 @@ public partial class App : System.Windows.Application
     private TrayIconHost? _tray;
     private MainViewModel? _viewModel;
     private MainWindow? _window;
+    private BatteryFloatWindow? _float;
     private bool _exiting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -64,9 +65,18 @@ public partial class App : System.Windows.Application
         _tray.ShowRequested += (_, _) => ShowMainWindow();
         _tray.RefreshRequested += (_, _) => _ = _scanner.ScanAsync();
         _tray.ExitRequested += (_, _) => ExitApplication();
-        _viewModel.TraySnapshotChanged += (labels, warning, battery, count) => _tray.Update(labels, warning, battery, count);
 
-        _window = new MainWindow(_viewModel, ExitApplication);
+        _float = new BatteryFloatWindow();
+        _float.Show();
+
+        _viewModel.TraySnapshotChanged += (labels, warning, battery, count) =>
+        {
+            _tray.Update(labels, warning, battery, count);
+            var text = labels.Count == 0 ? "当前没有已连接的设备" : string.Join("  |  ", labels);
+            _float.SetText(text);
+        };
+
+        _window = new MainWindow(_viewModel, ExitApplication) { ShowFloatRequested = () => _float?.ShowWindow() };
         MainWindow = _window;
         _window.Show();
 
@@ -89,6 +99,7 @@ public partial class App : System.Windows.Application
 
         _scanner?.Dispose();
         _tray?.Dispose();
+        _float?.CloseForExit();
         _window?.CloseForExit();
 
         Shutdown();
