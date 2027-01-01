@@ -18,7 +18,8 @@ public sealed class BluetoothScanner : IDisposable
         "System.Devices.Aep.IsConnected",
         "System.Devices.Aep.IsPaired",
         "System.Devices.Aep.DeviceAddress",
-        "System.Devices.Aep.SignalStrength"
+        "System.Devices.Aep.SignalStrength",
+        "System.Devices.BatteryLife"
     };
 
     private readonly List<DeviceWatcher> _watchers = new();

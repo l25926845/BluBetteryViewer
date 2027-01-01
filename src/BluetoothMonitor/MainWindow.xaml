@@ -60,7 +60,7 @@
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListView.View>
                         <GridView>
-                            <GridViewColumn Header="设备名称" Width="250">
+                            <GridViewColumn Header="设备名称" Width="220">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal">
@@ -81,9 +81,9 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="类型" Width="110" DisplayMemberBinding="{Binding TransportText}" />
-                            <GridViewColumn Header="地址" Width="170" DisplayMemberBinding="{Binding Address}" />
-                            <GridViewColumn Header="状态" Width="130">
+                            <GridViewColumn Header="类型" Width="100" DisplayMemberBinding="{Binding TransportText}" />
+                            <GridViewColumn Header="地址" Width="160" DisplayMemberBinding="{Binding Address}" />
+                            <GridViewColumn Header="状态" Width="120">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding StatusText}">
@@ -102,7 +102,25 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="信号" Width="90" DisplayMemberBinding="{Binding SignalText}" />
+                            <GridViewColumn Header="电量" Width="80">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding BatteryText}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="#9CA3AF" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding BatteryText}" Value="—">
+                                                            <Setter Property="Foreground" Value="#D1D5DB" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="信号" Width="80" DisplayMemberBinding="{Binding SignalText}" />
                         </GridView>
                     </ListView.View>
                 </ListView>

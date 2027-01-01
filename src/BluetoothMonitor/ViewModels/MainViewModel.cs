@@ -4,6 +4,7 @@ using System.Windows.Data;
 using BluetoothMonitor.Infrastructure;
 using BluetoothMonitor.Models;
 using BluetoothMonitor.Services;
+using BluetoothMonitor.Services.Battery;
 
 namespace BluetoothMonitor.ViewModels;
 
@@ -11,6 +12,7 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly BluetoothScanner _scanner;
     private readonly ICollectionView _devicesView;
+    private readonly BatteryProviderRegistry _batteryRegistry = BatteryProviderRegistry.CreateDefault();
 
     private string _statusText = "正在扫描…";
     private string _footerText = string.Empty;
@@ -114,15 +116,17 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var item in result.Devices)
         {
+            var battery = _batteryRegistry.Read(item);
+
             if (byId.TryGetValue(item.Id, out var existing))
             {
-                existing.Apply(item);
+                existing.Apply(item, battery);
                 byId.Remove(item.Id);
             }
             else
             {
                 var row = new DeviceRow(item.Id);
-                row.Apply(item);
+                row.Apply(item, battery);
                 Devices.Add(row);
             }
         }
@@ -146,7 +150,7 @@ public sealed class MainViewModel : ObservableObject
 
         var labels = result.Devices
             .Where(d => d.IsConnected)
-            .Select(d => $"{d.Name}（{d.TransportText}）")
+            .Select(d => $"{d.Name}（{d.TransportText}）{_batteryRegistry.Read(d).ShortText}")
             .ToList();
 
         TraySnapshotChanged?.Invoke(labels, result.RadioState is BluetoothRadioState.Off or BluetoothRadioState.NoAdapter);
