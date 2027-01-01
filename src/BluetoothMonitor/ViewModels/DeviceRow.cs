@@ -1,5 +1,6 @@
 using BluetoothMonitor.Infrastructure;
 using BluetoothMonitor.Models;
+using BluetoothMonitor.Services.Battery;
 
 namespace BluetoothMonitor.ViewModels;
 
@@ -11,6 +12,7 @@ public sealed class DeviceRow : ObservableObject
     private string _address = string.Empty;
     private string _statusText = string.Empty;
     private string _signalText = string.Empty;
+    private string _batteryText = "—";
     private bool _isConnected;
 
     public DeviceRow(string id) => Id = id;
@@ -47,19 +49,26 @@ public sealed class DeviceRow : ObservableObject
         set => SetProperty(ref _signalText, value);
     }
 
+    public string BatteryText
+    {
+        get => _batteryText;
+        set => SetProperty(ref _batteryText, value);
+    }
+
     public bool IsConnected
     {
         get => _isConnected;
         set => SetProperty(ref _isConnected, value);
     }
 
-    public void Apply(DeviceItem item)
+    public void Apply(DeviceItem item, BatteryReading battery)
     {
         Name = item.Name;
         TransportText = item.TransportText;
         Address = item.Address;
         StatusText = item.StatusText;
         SignalText = item.SignalText;
+        BatteryText = battery.DisplayText;
         IsConnected = item.IsConnected;
     }
 }

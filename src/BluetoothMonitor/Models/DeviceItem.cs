@@ -20,6 +20,9 @@ public sealed class DeviceItem
     public bool IsPaired { get; init; }
     public short? SignalStrength { get; init; }
 
+    /// <summary>设备通过标准电池服务上报的电量（0-100），null 表示设备没有上报。</summary>
+    public int? BatteryPercent { get; init; }
+
     public string TransportText => Transport == BluetoothTransport.Classic ? "经典蓝牙" : "低功耗 BLE";
 
     public string StatusText => IsConnected ? "已连接" : "已配对未连接";
@@ -32,6 +35,7 @@ public sealed class DeviceItem
         var connected = TryGet<bool>(info, "System.Devices.Aep.IsConnected");
         var address = TryGet<string>(info, "System.Devices.Aep.DeviceAddress");
         var rssi = TryGet<short>(info, "System.Devices.Aep.SignalStrength");
+        var battery = TryGetPercent(info, "System.Devices.BatteryLife");
 
         return new DeviceItem
         {
@@ -42,8 +46,25 @@ public sealed class DeviceItem
             IsConnected = connected,
             // 能通过 AssociationEndpoint 枚举到，说明系统已保存配对关系
             IsPaired = true,
-            SignalStrength = rssi == 0 ? null : rssi
+            SignalStrength = rssi == 0 ? null : rssi,
+            BatteryPercent = battery
         };
+    }
+
+    /// <summary>电池属性在不同设备上可能是 byte / ushort / int，统一按整数解析并做范围校验。</summary>
+    private static int? TryGetPercent(DeviceInformation info, string key)
+    {
+        if (!info.Properties.TryGetValue(key, out var raw) || raw is null) return null;
+
+        try
+        {
+            var value = Convert.ToInt32(raw);
+            return value is >= 0 and <= 100 ? value : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static T? TryGet<T>(DeviceInformation info, string key)
