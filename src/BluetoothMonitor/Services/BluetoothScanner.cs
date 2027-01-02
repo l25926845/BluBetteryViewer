@@ -34,6 +34,9 @@ public sealed class BluetoothScanner : IDisposable
 
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>单次扫描的超时时间，防止 WinRT 调用挂起把扫描闸门卡死。</summary>
+    public TimeSpan ScanTimeout { get; set; } = TimeSpan.FromSeconds(6);
+
     public void Start()
     {
         foreach (var (selector, _) in BuildSelectors())
@@ -66,7 +69,17 @@ public sealed class BluetoothScanner : IDisposable
 
         try
         {
-            var result = await CollectAsync().ConfigureAwait(false);
+            // 开机后蓝牙栈未就绪时 FindAllAsync 可能长时间不返回，
+            // 若不设超时，_scanGate 永不释放，后续所有扫描都会被跳过（表现为一直刷不出设备）。
+            var collectTask = CollectAsync();
+            var completed = await Task.WhenAny(collectTask, Task.Delay(ScanTimeout)).ConfigureAwait(false);
+            if (completed != collectTask)
+            {
+                RaiseFailure("扫描超时，稍后重试");
+                return;
+            }
+
+            var result = await collectTask.ConfigureAwait(false);
             ScanCompleted?.Invoke(this, result);
         }
         catch (Exception ex)
