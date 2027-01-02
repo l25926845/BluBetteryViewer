@@ -8,8 +8,11 @@ public partial class MainWindow : Window
 {
     private readonly Action _exitRequested;
 
-    /// <summary>由 App 注入：点击「显示悬浮电量条」按钮时调用。</summary>
-    public Action? ShowFloatRequested { get; set; }
+    /// <summary>由 App 注入：点击「显示/隐藏悬浮电量条」按钮时调用。</summary>
+    public Action? ToggleFloatRequested { get; set; }
+
+    /// <summary>由 App 注入：查询悬浮窗当前是否可见。</summary>
+    public Func<bool>? IsFloatVisible { get; set; }
 
     private bool _allowClose;
 
@@ -33,7 +36,11 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    private void ShowFloat_Click(object sender, RoutedEventArgs e) => ShowFloatRequested?.Invoke();
+    private void ShowFloat_Click(object sender, RoutedEventArgs e)
+    {
+        ToggleFloatRequested?.Invoke();
+        FloatButton.Content = IsFloatVisible?.Invoke() == true ? "隐藏悬浮电量条" : "显示悬浮电量条";
+    }
 
     /// <summary>由托盘「退出」调用，真正关闭窗口。</summary>
     public void CloseForExit()

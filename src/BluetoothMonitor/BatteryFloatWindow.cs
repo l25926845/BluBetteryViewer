@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
 using FontFamily = System.Windows.Media.FontFamily;
@@ -10,13 +11,22 @@ namespace BluetoothMonitor;
 
 /// <summary>
 /// 任务栏悬浮电量条：无边框、置顶的小胶囊窗口，直接显示各设备电量文字。
-/// 用途：Windows 托盘图标不能显示常驻文字，这个小窗提供类似"任务栏文字"的效果。
-/// 默认贴在任务栏上方靠右（托盘图标左侧），可用鼠标左键拖动，右键或双击隐藏。
+/// - 透明度：右键菜单可选 100% / 85% / 70% / 50%
+/// - 靠边吸附：拖到屏幕左/右边缘松手会吸附隐藏，只留一小条，鼠标移入展开
+/// - 设备超过 3 台时每 3 秒轮换显示一台
 /// </summary>
 public sealed class BatteryFloatWindow : Window
 {
+    private const int DockPeek = 14;
+
     private readonly TextBlock _text;
+    private readonly Border _border;
+    private readonly DispatcherTimer _cycleTimer;
+    private IReadOnlyList<string> _labels = Array.Empty<string>();
+    private int _cursor;
     private bool _allowClose;
+    private bool _docked;
+    private bool _dockedLeft;
 
     public BatteryFloatWindow()
     {
@@ -30,7 +40,7 @@ public sealed class BatteryFloatWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI");
 
-        var border = new Border
+        _border = new Border
         {
             CornerRadius = new CornerRadius(8),
             Background = new SolidColorBrush(Color.FromArgb(0xEC, 0x1F, 0x29, 0x37)),
@@ -51,8 +61,29 @@ public sealed class BatteryFloatWindow : Window
             Text = "电量加载中…"
         };
 
-        border.Child = _text;
-        Content = border;
+        _border.Child = _text;
+        Content = _border;
+
+        var menu = new ContextMenu();
+
+        var opacityMenu = new MenuItem { Header = "不透明度" };
+        foreach (var percent in new[] { 100, 85, 70, 50 })
+        {
+            var value = percent;
+            var item = new MenuItem { Header = percent + "%" };
+            item.Click += (_, _) => SetOpacity(value);
+            opacityMenu.Items.Add(item);
+        }
+
+        var hideItem = new MenuItem { Header = "隐藏（可在主界面恢复）" };
+        hideItem.Click += (_, _) => Hide();
+
+        menu.Items.Add(opacityMenu);
+        menu.Items.Add(hideItem);
+        ContextMenu = menu;
+
+        _cycleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _cycleTimer.Tick += (_, _) => Cycle();
 
         Loaded += (_, _) => PositionDefault();
 
@@ -63,7 +94,9 @@ public sealed class BatteryFloatWindow : Window
                 try { DragMove(); } catch { }
             }
         };
-        MouseRightButtonUp += (_, _) => Hide();
+        MouseLeftButtonUp += (_, _) => CheckDock();
+        MouseEnter += (_, _) => { if (_docked) ExpandDock(); };
+        MouseLeave += (_, _) => { if (_docked) CollapseDock(); };
         MouseDoubleClick += (_, _) => Hide();
     }
 
@@ -74,24 +107,90 @@ public sealed class BatteryFloatWindow : Window
         Top = work.Bottom - 46;
     }
 
-    public void SetText(string text)
+    private void SetOpacity(int percent)
+    {
+        var alpha = (byte)(percent * 255 / 100);
+        _border.Background = new SolidColorBrush(Color.FromArgb(alpha, 0x1F, 0x29, 0x37));
+    }
+
+    private void CheckDock()
+    {
+        var work = SystemParameters.WorkArea;
+
+        if (Left <= 6)
+        {
+            _docked = true;
+            _dockedLeft = true;
+            CollapseDock();
+        }
+        else if (Left + ActualWidth >= work.Right - 6)
+        {
+            _docked = true;
+            _dockedLeft = false;
+            CollapseDock();
+        }
+        else
+        {
+            _docked = false;
+        }
+    }
+
+    private void CollapseDock()
+    {
+        var work = SystemParameters.WorkArea;
+        Left = _dockedLeft ? -(ActualWidth - DockPeek) : work.Right - DockPeek;
+    }
+
+    private void ExpandDock()
+    {
+        var work = SystemParameters.WorkArea;
+        Left = _dockedLeft ? 0 : work.Right - ActualWidth;
+    }
+
+    /// <summary>更新设备电量文案。设备 ≤3 台全部显示，>3 台每 3 秒轮换一台。</summary>
+    public void SetLabels(IReadOnlyList<string> labels)
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.InvokeAsync(() => SetText(text));
+            Dispatcher.InvokeAsync(() => SetLabels(labels));
             return;
         }
 
-        _text.Text = text;
+        _labels = labels;
+        if (_cursor >= _labels.Count) _cursor = 0;
 
-        if (!IsVisible) Show();
-        if (Left == 0 && Top == 0) PositionDefault();
+        UpdateText();
+
+        if (_labels.Count > 3) _cycleTimer.Start();
+        else _cycleTimer.Stop();
+    }
+
+    private void Cycle()
+    {
+        if (_labels.Count <= 3) return;
+        _cursor = (_cursor + 1) % _labels.Count;
+        UpdateText();
+    }
+
+    private void UpdateText()
+    {
+        if (_labels.Count == 0)
+        {
+            _text.Text = "当前没有已连接的设备";
+        }
+        else if (_labels.Count <= 3)
+        {
+            _text.Text = string.Join("  |  ", _labels);
+        }
+        else
+        {
+            _text.Text = $"{_cursor + 1}/{_labels.Count}  {_labels[_cursor]}";
+        }
     }
 
     public void ShowWindow()
     {
         if (!IsVisible) Show();
-        PositionDefault();
         Activate();
     }
 

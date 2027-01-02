@@ -49,7 +49,6 @@ public partial class App : System.Windows.Application
         _mutex = new Mutex(true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {
-            // 已有实例在跑（托盘只应有一个图标），直接退出
             Shutdown();
             return;
         }
@@ -72,11 +71,18 @@ public partial class App : System.Windows.Application
         _viewModel.TraySnapshotChanged += (labels, warning, battery, count) =>
         {
             _tray.Update(labels, warning, battery, count);
-            var text = labels.Count == 0 ? "当前没有已连接的设备" : string.Join("  |  ", labels);
-            _float.SetText(text);
+            _float.SetLabels(labels);
         };
 
-        _window = new MainWindow(_viewModel, ExitApplication) { ShowFloatRequested = () => _float?.ShowWindow() };
+        _window = new MainWindow(_viewModel, ExitApplication)
+        {
+            ToggleFloatRequested = () =>
+            {
+                if (_float.IsVisible) _float.Hide();
+                else _float.ShowWindow();
+            },
+            IsFloatVisible = () => _float.IsVisible
+        };
         MainWindow = _window;
         _window.Show();
 
